@@ -12,16 +12,33 @@ input[type=text],select,textarea{width:100%;border:1px solid #f0e2d4;border-radi
 mark{background:#FFE9A8;border-radius:3px}.tag{display:inline-block;background:#FDE8EE;border-radius:99px;padding:2px 9px;font-size:12px;margin:2px 2px 0 0}
 #viewer{position:fixed;inset:0;background:rgba(60,45,40,.92);display:none;overflow:auto;padding:20px;z-index:9}
 #viewer img{width:100%;border-radius:14px}#viewer .box{max-width:640px;margin:auto;color:#fff}
+
+.upload{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:2.5px dashed #e58aa5;background:#FFF0F4;border-radius:18px;padding:26px 16px;cursor:pointer;text-align:center}
+.upload .plus{width:56px;height:56px;border-radius:50%;background:#d96b8a;color:#fff;font-size:36px;line-height:54px;font-weight:300;box-shadow:0 6px 16px rgba(217,107,138,.4)}
+.upload b{font-size:18px;color:#b04a68}.upload span{font-size:13px;color:#c08a99}
+.bigbtn{width:100%;padding:15px;font-size:17px;font-weight:600;background:#d96b8a;color:#fff;border-radius:16px;box-shadow:0 6px 16px rgba(217,107,138,.35)}
+.mgr{border-top:1px dashed #f0d8de;margin-top:12px;padding-top:12px;display:none}
+.catrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.catrow b{font-size:15px}.subchip{background:#FDE8EE;border-radius:99px;padding:4px 10px;font-size:13px}
+.small{padding:5px 10px;font-size:12px}
 </style></head><body><main>
 <h1>截图资料库</h1><p class="muted">离线版：截图存在这台手机里，没有 AI 识别，标题和标签自己填，搜索按你填的内容找。</p>
 <div class="card"><input type="text" id="q" placeholder="🔍 搜关键词：标题、标签、备注">
-<div class="row" id="cats"></div></div>
-<div class="card"><b>加截图</b><div style="height:8px"></div>
-<input type="file" id="file" accept="image/*" multiple style="margin-bottom:8px">
+<div class="row" id="cats"></div>
+<div style="height:10px"></div><button class="ghost" onclick="toggleMgr()">⚙ 管理分类</button>
+<div class="mgr" id="mgr"><div id="catList"></div>
+<div class="row"><input type="text" id="newCat" placeholder="新分类名字" style="flex:1;margin:0"><button onclick="addCat()">＋ 加分类</button></div>
+<p class="muted">点分类旁的按钮可以改名、加子分类、删除；删除分类时里面的截图会移到「零散资料」。</p></div></div>
+<div class="card">
+<label class="upload" for="file"><div class="plus">＋</div><b>上传图片</b><span id="fileHint">点这里选截图，可以一次选多张</span></label>
+<input type="file" id="file" accept="image/*" multiple style="display:none">
+<div style="height:10px"></div>
 <input type="text" id="title" placeholder="标题（多张时自动加序号）">
 <input type="text" id="tags" placeholder="标签，逗号分开，如：Python, 循环">
 <textarea id="note" placeholder="备注 / 把图里的关键文字抄一点进来，方便搜索" rows="2"></textarea>
-<div class="row"><select id="cat" style="flex:1;margin:0"></select><button onclick="addShots()">存进资料库</button></div></div>
+<select id="cat"></select>
+<button class="bigbtn" onclick="addShots()">＋ 存进资料库</button>
+</div>
 <div class="grid" id="grid"></div><p class="muted" id="empty"></p>
 </main>
 <div id="viewer" onclick="if(event.target===this)this.style.display='none'"><div class="box">
@@ -30,10 +47,40 @@ mark{background:#FFE9A8;border-radius:3px}.tag{display:inline-block;background:#
 <button class="ghost" id="vDel">删除这张</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
-const CATS=['全部','学习资料·Python','学习资料·高等数学','学习资料·大学外语','学习资料·管理学','学习资料·中国近现代史纲要','AI资料','吃瓜资料','零散资料'];
+const DEF_CATS=[{name:'学习资料',subs:['Python','高等数学','大学外语','管理学','中国近现代史纲要']},{name:'AI资料',subs:[]},{name:'吃瓜资料',subs:[]},{name:'零散资料',subs:[]}];
+let cats;try{cats=JSON.parse(localStorage.getItem('shots-cats'))||DEF_CATS}catch(e){cats=DEF_CATS}
 let filter='全部',shots=[],curId=null;
-$('cat').innerHTML=CATS.slice(1).map(c=>`<option>${c}</option>`).join('');
-$('cats').innerHTML=CATS.map(c=>`<button class="ghost ${c==='全部'?'on':''}" data-c="${c}" onclick="setFilter('${c}')">${c}</button>`).join('');
+const saveCats=()=>localStorage.setItem('shots-cats',JSON.stringify(cats));
+const allCatNames=()=>cats.flatMap(c=>[c.name,...c.subs.map(x=>c.name+'·'+x)]);
+function renderCats(){
+ const names=['全部',...allCatNames()];
+ if(!names.includes(filter))filter='全部';
+ $('cat').innerHTML=allCatNames().map(c=>`<option>${c}</option>`).join('');
+ $('cats').innerHTML=names.map(c=>`<button class="ghost ${c===filter?'on':''}" data-c="${c}">${c}</button>`).join('');
+ document.querySelectorAll('#cats button').forEach(b=>b.onclick=()=>setFilter(b.dataset.c));
+ $('catList').innerHTML=cats.map((c,i)=>`<div class="catrow"><b>${c.name}</b>
+  <button class="ghost small" data-act="rename" data-i="${i}">改名</button>
+  <button class="ghost small" data-act="addsub" data-i="${i}">＋子分类</button>
+  <button class="ghost small" data-act="del" data-i="${i}">删除</button></div>
+  ${c.subs.map((x,j)=>`<div class="catrow" style="margin-left:18px"><span class="subchip">${x}</span>
+   <button class="ghost small" data-act="rensub" data-i="${i}" data-j="${j}">改名</button>
+   <button class="ghost small" data-act="delsub" data-i="${i}" data-j="${j}">删除</button></div>`).join('')}`).join('');
+ document.querySelectorAll('#catList button').forEach(b=>b.onclick=()=>catAction(b.dataset.act,+b.dataset.i,b.dataset.j===undefined?null:+b.dataset.j));
+}
+function toggleMgr(){const m=$('mgr');m.style.display=m.style.display==='block'?'none':'block'}
+async function renameShots(oldP,newP){for(const sh of shots){if(sh.cat===oldP||sh.cat.startsWith(oldP+'·')){sh.cat=newP+sh.cat.slice(oldP.length);await new Promise(res=>{const r=tx('readwrite').put(sh);r.onsuccess=res})}}}
+async function moveShots(prefix,to){for(const sh of shots){if(sh.cat===prefix||sh.cat.startsWith(prefix+'·')){sh.cat=to;await new Promise(res=>{const r=tx('readwrite').put(sh);r.onsuccess=res})}}}
+async function catAction(act,i,j){
+ if(act==='rename'){const n=prompt('分类改名',cats[i].name);if(!n||!n.trim())return;const old=cats[i].name;cats[i].name=n.trim();await renameShots(old,cats[i].name)}
+ if(act==='addsub'){const n=prompt('给「'+cats[i].name+'」加子分类');if(!n||!n.trim())return;cats[i].subs.push(n.trim())}
+ if(act==='del'){if(!confirm('删除分类「'+cats[i].name+'」？里面的截图移到零散资料'))return;await moveShots(cats[i].name,'零散资料');cats.splice(i,1);if(!cats.find(c=>c.name==='零散资料'))cats.push({name:'零散资料',subs:[]})}
+ if(act==='rensub'){const n=prompt('子分类改名',cats[i].subs[j]);if(!n||!n.trim())return;const old=cats[i].name+'·'+cats[i].subs[j];cats[i].subs[j]=n.trim();await renameShots(old,cats[i].name+'·'+cats[i].subs[j])}
+ if(act==='delsub'){if(!confirm('删除子分类「'+cats[i].subs[j]+'」？里面的截图移到「'+cats[i].name+'」'))return;await moveShots(cats[i].name+'·'+cats[i].subs[j],cats[i].name);cats[i].subs.splice(j,1)}
+ saveCats();renderCats();render();
+}
+function addCat(){const n=$('newCat').value.trim();if(!n)return;if(cats.find(c=>c.name===n)){alert('已经有这个分类啦');return}cats.push({name:n,subs:[]});$('newCat').value='';saveCats();renderCats()}
+renderCats();
+$('file').addEventListener('change',()=>{const n=$('file').files.length;$('fileHint').textContent=n?('已选 '+n+' 张，填好下面点存进资料库'):'点这里选截图，可以一次选多张'});
 let idb;const openDB=()=>new Promise(res=>{const r=indexedDB.open('shots-offline',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('shots',{keyPath:'id',autoIncrement:true});
  r.onsuccess=()=>{idb=r.result;res()}});
@@ -42,7 +89,7 @@ async function load(){await openDB();shots=await new Promise(res=>{const r=tx('r
 const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function hl(s,q){s=esc(s);if(!q)return s;return s.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),m=>`<mark>${m}</mark>`)}
 function render(){const q=$('q').value.trim().toLowerCase();
- const list=shots.filter(s=>(filter==='全部'||s.cat===filter)&&(!q||(s.title+' '+s.tags.join(' ')+' '+s.note+' '+s.cat).toLowerCase().includes(q)));
+ const list=shots.filter(s=>(filter==='全部'||s.cat===filter||s.cat.startsWith(filter+'·'))&&(!q||(s.title+' '+s.tags.join(' ')+' '+s.note+' '+s.cat).toLowerCase().includes(q)));
  $('grid').innerHTML=list.map(s=>`<div class="shot" onclick="view(${s.id})"><img src="${s.img}"><div><b>${hl(s.title,q)}</b><div class="muted">${esc(s.cat)}</div>${s.tags.map(t=>`<span class="tag">${hl(t,q)}</span>`).join('')}</div></div>`).join('');
  $('empty').textContent=list.length?'':'还没有截图，上面选图加进来吧';}
 function setFilter(c){filter=c;document.querySelectorAll('#cats button').forEach(b=>b.classList.toggle('on',b.dataset.c===c));render()}
@@ -56,7 +103,7 @@ async function addShots(){const files=[...$('file').files];if(!files.length){ale
  const tags=$('tags').value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
  for(let i=0;i<files.length;i++){const img=await readFile(files[i]);
   await new Promise(res=>{const r=tx('readwrite').add({img,title:($('title').value.trim()||files[i].name)+(files.length>1?' '+(i+1):''),tags,note:$('note').value,cat:$('cat').value,at:Date.now()});r.onsuccess=res})}
- $('file').value=$('title').value=$('tags').value=$('note').value='';load()}
+ $('file').value=$('title').value=$('tags').value=$('note').value='';$('fileHint').textContent='点这里选截图，可以一次选多张';load()}
 function view(id){const s=shots.find(x=>x.id===id);curId=id;$('vImg').src=s.img;$('vTitle').textContent=s.title;
  $('vMeta').textContent=s.cat+(s.tags.length?' · '+s.tags.join(' / '):'');$('vNote').textContent=s.note;
  $('viewer').style.display='block'}
